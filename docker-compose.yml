@@ -1,0 +1,59 @@
+# healthcare-dashboard/docker-compose.yml
+version: '3.8'
+
+# Use the same external network
+networks:
+  healthcare-network:
+    external: true
+
+services:
+  # Dashboard Backend API (Kafka Consumer)
+  dashboard-api:
+    build: ./backend
+    container_name: healthcare-dashboard-api
+    ports:
+      - "3001:3001"
+    environment:
+      # ✅ Connect using container name (same network)
+      KAFKA_BROKER: kafka:9092
+      NODE_ENV: development
+      PORT: 3001
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - healthcare-network
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://localhost:3001/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Dashboard Frontend
+  dashboard-frontend:
+    build: ./frontend
+    container_name: healthcare-dashboard-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://dashboard-api:3001
+      WATCHPACK_POLLING: "true" # Enable file watching in Docker
+      CHOKIDAR_USEPOLLING: "true" # For React file watching
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - healthcare-network
+    depends_on:
+      dashboard-api:
+        condition: service_healthy
+    stdin_open: true # Keep STDIN open
+    tty: true # Allocate pseudo-TTY
+    restart: unless-stopped
